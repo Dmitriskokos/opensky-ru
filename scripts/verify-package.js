@@ -19,6 +19,8 @@ module.exports = async ({
           "Resources",
         )
       : join(appOutDir, "resources");
+  if (electronPlatformName === "win32" && cpu === "x64")
+    require("./package-tiny")(packager.projectDir, root);
   verifyResources(root, electronPlatformName, cpu, packager.projectDir);
 };
 
