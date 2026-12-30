@@ -711,6 +711,8 @@ document.onkeydown = (e) => {
     return sky.send("next", e.shiftKey ? "practice:last" : "practice");
   }
   if (e.key !== "Escape") return typeInstead(e);
+  stopReply();
+  if (prefs?.spokenReplies) sky.send("adamCancel");
   if (!$("settings").hidden) settingsBack();
   else if (lesson) sky.send("stop");
   else if (!$("sheet").hidden) {
@@ -932,7 +934,67 @@ function record(seconds) {
   announce(said);
   recordTimer = setInterval(tick, 500);
 }
+// Keep playback independent of the microphone context and its sample rate.
+let replyGain,
+  overlap = false;
+function duckReply(active) {
+  overlap = active;
+  if (replyGain)
+    replyGain.gain.setTargetAtTime(
+      active ? 0.08 : 1,
+      replyContext.currentTime,
+      0.008,
+    );
+}
+let replyContext,
+  replyEpoch = 0,
+  replyUntil = 0;
+const replySources = new Set();
+function stopReply() {
+  duckReply(false);
+  replyEpoch++;
+  for (const source of replySources) source.stop();
+  replySources.clear();
+  replyUntil = 0;
+}
+async function playReply(bytes) {
+  const token = replyEpoch;
+  const ctx = (replyContext ??= new AudioContext({
+    latencyHint: "interactive",
+  }));
+  if (ctx.state !== "running") await ctx.resume();
+  if (token !== replyEpoch) return;
+  const pcm = new Int16Array(
+    Uint8Array.from(atob(bytes), (char) => char.charCodeAt(0)).buffer,
+  );
+  const buffer = ctx.createBuffer(1, pcm.length, 24000);
+  const output = buffer.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) output[i] = pcm[i] / 32768;
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  if (!replyGain) {
+    replyGain = ctx.createGain();
+    replyGain.gain.value = overlap ? 0.08 : 1;
+    replyGain.connect(ctx.destination);
+  }
+  source.connect(replyGain);
+  source.onended = () => {
+    replySources.delete(source);
+    source.disconnect();
+  };
+  replySources.add(source);
+  const at = Math.max(ctx.currentTime, replyUntil);
+  source.start(at);
+  console.debug("Blue TTS: " + ctx.state + " " + pcm.length);
+  replyUntil = at + buffer.duration;
+}
 sky.on("ui", async (name, data) => {
+  if (name === "adamOverlap") return duckReply(data);
+  if (name === "adamStop") return stopReply();
+  if (name === "adamAudio")
+    return playReply(data).catch((err) =>
+      console.warn("Blue TTS: ошибка воспроизведения " + err.name),
+    );
   switch (name) {
     case "prefs":
       applyPrefs(data);

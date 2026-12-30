@@ -295,7 +295,7 @@ async function readMessage(response, signal, onText, label = "the model") {
         throw Error("Unsupported tool request.");
       for (const part of delta.tool_calls) appendTool(calls, part);
     }
-    if (delta.content) onText?.(message.content);
+    if (delta.content && !calls.length) onText?.(message.content);
     signal?.throwIfAborted();
 
     // Even valid JSON may be followed by another tool, an error, or more

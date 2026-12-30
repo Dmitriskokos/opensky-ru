@@ -27,7 +27,12 @@ const attempt = (fn) => async (value) => {
 const quietly = (fn) => (value) => attempt(fn)(value).catch(() => {});
 const languageName = (id) => {
   const entry = prefs.languages.find((l) => l.id === id);
-  return entry?.native || entry?.label || tr("Automatic");
+  return (
+    (prefs.locale === "ru" && entry?.label) ||
+    entry?.native ||
+    entry?.label ||
+    tr("Automatic")
+  );
 };
 const askNames = {
   matters: "Moving, sending, buying, deleting",
@@ -437,7 +442,11 @@ const pages = {
         prefs.voice,
         attempt((on) => set("voice", on)),
       ),
-      section("language", tr("Language"), languageName(prefs.language)),
+      section(
+        "language",
+        tr("Language"),
+        languageName(prefs.language) + (prefs.tinyVoice ? " · TinyASR" : ""),
+      ),
       prefs.voice &&
         toggles(
           tr("Start listening when Opensky opens"),
@@ -455,6 +464,26 @@ const pages = {
           prefs.autoListen,
           attempt((on) => set("autoListen", on)),
         ),
+      prefs.adamAvailable &&
+        toggles(
+          tr("Spoken replies"),
+          prefs.elevenAvailable && prefs.replyVoice !== "adam"
+            ? "ElevenLabs v4 Turbo · Текст ответов отправляется в ElevenLabs. Расходуются кредиты."
+            : "Blue TTS V3 · Адам",
+          prefs.spokenReplies,
+          attempt((on) => set("spokenReplies", on)),
+        ),
+      prefs.elevenAvailable &&
+        prefs.spokenReplies &&
+        choices(
+          "Голос ответов",
+          prefs.replyVoices,
+          prefs.replyVoice,
+          attempt((v) => set("replyVoice", v)),
+        ),
+      prefs.adamAvailable &&
+        prefs.spokenReplies &&
+        opens(tr("Test voice"), "", () => sky.send("adamSample")),
       prefs.voice &&
         prefs.packagedVoice &&
         toggles(
@@ -694,15 +723,28 @@ const pages = {
           ...(own && prefs.language !== "en"
             ? own.map((text) => ["“" + text + "”", ""])
             : []),
-          ["“Scroll down”", "Any page"],
-          ["“Open Calculator”", "Any app"],
-          ["“Press Command A”", "Any keys"],
-          ["“Type Hello”", "Where you’re typing"],
-          ["“Show numbers”", "Then “Click 6”"],
-          ["“Open your settings”", "Then the name of a row"],
-          ["“Point to the Search button”", ""],
-          ["“Take a screenshot”", "To the clipboard"],
-          ["“Record 10”", "Seconds of video"],
+          ...(prefs.locale === "ru"
+            ? [
+                ["«Открой свои настройки»", "Then the name of a row"],
+                ["«Следующая вкладка»", ""],
+                ["«Выдели адрес»", ""],
+                ["«Нажми Ctrl A»", "Any keys"],
+                ["«Напечатай Привет»", "Where you’re typing"],
+                ["«Покажи номера»", "Then “Click 6”"],
+                ["«Сделай снимок экрана»", "To the clipboard"],
+                ["«Запиши экран 10»", "Seconds of video"],
+              ]
+            : [
+                ["“Open your settings”", "Then the name of a row"],
+                ["“Scroll down”", "Any page"],
+                ["“Open Calculator”", "Any app"],
+                ["“Press Command A”", "Any keys"],
+                ["“Type Hello”", "Where you’re typing"],
+                ["“Show numbers”", "Then “Click 6”"],
+                ["“Point to the Search button”", ""],
+                ["“Take a screenshot”", "To the clipboard"],
+                ["“Record 10”", "Seconds of video"],
+              ]),
         ].map(([say, what]) =>
           h("div", null, h("bdi", null, say), h("span", null, tr(what))),
         ),
@@ -1020,7 +1062,7 @@ function nearest(buttons, { said, name }) {
 function meant(text) {
   const said = plain(text);
   const [, turn, name] =
-    /^(turn on|turn off|switch on|switch off|open|click|press|choose|select|go to|打开|打開|開啟|关闭|關閉|选择|選擇|点击|點擊) ?(?:the )?(.+)$/.exec(
+    /^(включи |выключи |открой |нажми |выбери |перейди в |turn on|turn off|switch on|switch off|open|click|press|choose|select|go to|打开|打開|開啟|关闭|關閉|选择|選擇|点击|點擊) ?(?:the )?(.+)$/.exec(
       said,
     ) || [];
   const [, before, after] =
@@ -1029,9 +1071,9 @@ function meant(text) {
   return {
     said,
     name: name || before,
-    on: /on$|켜|打开|打開|開啟/.test(verb)
+    on: /^включи |on$|켜|打开|打開|開啟/.test(verb)
       ? true
-      : /off$|꺼|关闭|關閉/.test(verb)
+      : /^выключи |off$|꺼|关闭|關閉/.test(verb)
         ? false
         : undefined,
   };
@@ -1091,7 +1133,11 @@ async function say({ text, dy }) {
     ["Back", settingsBack],
     ["Close", closeSettings],
   ])
-    if (likeness(wanted.said, plain(tr(name))) === 1) return act();
+    if (
+      likeness(wanted.said, plain(tr(name))) === 1 ||
+      (name === "Close" && wanted.said === "закрой")
+    )
+      return act();
   // Fields take what was said. Leaving the page without Save changes nothing.
   if (!field) return hinted(tr("Say a name you see, or “Close”."));
   if (field.localName === "textarea")

@@ -294,6 +294,7 @@ let bar,
   clearMarks,
   stopActiveWatch;
 // A custom port means someone runs their own speech server.
+let tiny;
 let whisper = null;
 const packagedPrograms = (name) =>
   app.isPackaged
@@ -313,6 +314,18 @@ function packagedWhisper() {
   // From source, people may not have built it. An installed app always has it.
   if (server.incomplete && !app.isPackaged) return;
   whisper = server;
+  if (
+    windows &&
+    process.arch === "x64" &&
+    process.env.OPENSKY_DISABLE_TINYASR !== "1"
+  ) {
+    tiny = require("./tiny").startTiny(
+      packagedPrograms("tinyasr"),
+      require("electron").utilityProcess,
+    );
+    server.tiny = tiny;
+    server.russianVoice = () => config.language === "ru";
+  }
   usePackagedWhisper(server, () => setUpBefore(config));
 }
 let config = {},
@@ -333,6 +346,28 @@ let offers = [],
   // Whether they opened Settings by voice. The names there are the bar's.
   naming = false;
 // Show how a request ended: “done”, “reply”, “paused”, “missed” or “notice”.
+const { adamWorker } = require("./adam");
+const { Speech, loadKey } = require("./eleven");
+const startAdam = process.versions?.electron && adamWorker();
+const speechKey = startAdam && loadKey();
+const replyVoice = () => (speechKey ? config.replyVoice || "adam" : "adam");
+const adam =
+  startAdam &&
+  new Speech(
+    startAdam,
+    (name, data) => {
+      ui(name, data?.toString("base64"));
+      if (
+        name === "adamAudio" &&
+        app.commandLine.hasSwitch("check-voice-output")
+      ) {
+        console.log("Voice PCM ms", Math.round(data.length / 48), Date.now());
+      }
+    },
+    speechKey,
+    replyVoice,
+  );
+const speaks = () => !!adam && config.spokenReplies !== false;
 function end(kind, data) {
   // On a desktop that Opensky doesn't support, its own dialogs look like the
   // person taking over. Carrying on would only bring back the same dialog.
@@ -1033,6 +1068,14 @@ function change(name, value) {
   write(next);
   if (name === "oneWindow" || name === "shareControls") request = undefined;
   if (name === "automaticUpdates") updates.schedule(value);
+  if (name === "replyVoice" && adam) {
+    adam.stop();
+    adam.retryAt = 0;
+  }
+  if (name === "spokenReplies") {
+    if (value) adam?.prime();
+    else adam?.close();
+  }
   if (name === "show") applyPresence();
   if (name === "wake" && value) allowWaiting();
   // These shape a session, so the next request starts a new one.
@@ -1058,7 +1101,7 @@ function settings() {
       locale,
       platform: process.platform,
       language: languageCode(config.language),
-      languages: languageCatalog(),
+      languages: languageCatalog(locale),
     };
   // A broken autostart path must not stop the rest of Settings from loading.
   const loginStatus = login.status();
@@ -1080,7 +1123,7 @@ function settings() {
     hears: hearsDirectly() ? "ai" : "here",
     ...chatHearing(),
     language: languageCode(config.language),
-    languages: languageCatalog(),
+    languages: languageCatalog(locale),
     preferences: config.preferences || "",
     slow: !!config.slow,
     reviewMode: reviewMode(),
@@ -1105,6 +1148,12 @@ function settings() {
       voiceHere: !!whisper && !setUpBefore(config),
       direct: hearsDirectly(),
     }),
+    adamAvailable: !!adam,
+    elevenAvailable: !!speechKey,
+    replyVoices: speechKey ? require("./reply-voices").replyVoices : [],
+    replyVoice: replyVoice(),
+    spokenReplies: speaks(),
+    tinyVoice: !!tiny?.active && config.language === "ru",
     packagedVoice: !!whisper,
     wake: !!config.wake,
     waits: (earOpen = waits()),
@@ -1714,6 +1763,7 @@ const lastApp =
   });
 // Without this, the keyboard stays with Opensky after somebody clicked the bar.
 function hideBar() {
+  adam?.stop();
   bar.hide();
   if (mac) lastApp.restore(guard.signal, 1).catch(() => {});
 }
@@ -2138,6 +2188,7 @@ async function followedStep(action, { hand, atApp }) {
   return false;
 }
 function cancel({ keepWarm = true } = {}) {
+  adam?.stop();
   clearThinkingBar();
   browser.cancel();
   // Words can interrupt before we know the whole command.
@@ -2267,6 +2318,16 @@ function finish(message, kind = "done") {
   busy = waiting = false;
   if (holding === "interrupted") holding = "clicked";
   end(kind, message);
+  if (
+    kind === "reply" &&
+    !here &&
+    speaks() &&
+    typeof message === "string" &&
+    message !== tr("Done") &&
+    !setup?.trial
+  )
+    adam.finish(message);
+  else if (adam?.prefix) adam.stop();
   ui("busy", false);
   settle();
   if (!voice) {
@@ -3595,6 +3656,23 @@ function connect() {
       .join("\n"),
     cancel,
     working: () => busy,
+    overlap: (active) => {
+      if (speaks()) ui("adamOverlap", active);
+    },
+    previewReply: (text) => {
+      if (
+        speaks() &&
+        !acted &&
+        !guard.uncertain &&
+        !reviewing() &&
+        !lesson &&
+        !setup?.trial &&
+        request &&
+        !ranHere(request)
+      )
+        adam.preview(text);
+    },
+    discardReply: () => adam?.stop(),
     shortcuts,
     // Only current, final local transcripts reach this hook. Consume Stop
     // before remembering a request, running a workflow or taking a picture.
@@ -3688,6 +3766,8 @@ function connect() {
       return act(steps);
     },
     done: (message) => {
+      if (adam && app.commandLine.hasSwitch("check-voice-output"))
+        console.log("Reply complete", Date.now());
       waiting = false;
       if (message.startsWith("Paused · "))
         return stop(message, { listen: true });
@@ -3850,6 +3930,13 @@ ipcMain.on("quit", (event) => {
 ipcMain.on("hide", () => {
   stop();
   if (!bar.isDestroyed()) hideBar();
+});
+ipcMain.on("adamCancel", (event) => {
+  if (fromBar(event)) adam?.silence();
+});
+ipcMain.on("adamSample", (event) => {
+  if (fromBar(event) && speaks() && !busy && !voice)
+    adam.speak(tr("Hello! I’m ready to help."));
 });
 ipcMain.on("audio", (_, bytes) => {
   if (setup?.trial) return setup.audio(bytes);
@@ -4316,6 +4403,7 @@ ipcMain.on("naming", (event, on) => {
 ipcMain.on("command", (event, input, editor) => {
   if (!fromBar(event) || typeof input !== "string") return;
   if (!input.trim()) return;
+  adam?.stop();
   if (waylandOnly) return waylandCommand(event, input);
   if (settingsCommand(input)) return choose("settings");
   const handled = manageLearning(input, editor);
@@ -4563,6 +4651,7 @@ function windowFor(file, options) {
   return win;
 }
 function cleanup() {
+  adam?.close();
   clearThinkingBar();
   visibility?.cancelFocus?.();
   browser.close();
@@ -4584,6 +4673,7 @@ function cleanup() {
   live = null;
   auth?.close();
   auth = null;
+  tiny?.close();
   whisper?.close();
   onDevice?.close();
   setup?.close();
@@ -4598,7 +4688,11 @@ else
     startedAtLogin = login.launchedAtLogin();
     if (!waylandOnly) login.repair();
     const systemLanguages = app.getPreferredSystemLanguages();
-    locale = language(systemLanguages[0] || app.getLocale());
+    locale = language(
+      app.commandLine.getSwitchValue("opensky-ui") ||
+        systemLanguages[0] ||
+        app.getLocale(),
+    );
     expectLanguages(systemLanguages);
     configPath = path.join(app.getPath("userData"), "preferences.json");
     if (driver.gnome) {
@@ -4628,7 +4722,10 @@ else
         console.warn("Could not read preferences. Using defaults.");
       }
     }
+    if (!app.commandLine.hasSwitch("opensky-ui") && config.language === "ru")
+      locale = "ru";
     packagedWhisper();
+    if (speaks() && !startedAtLogin) adam.prime();
     useConnectorFolder(path.join(app.getPath("userData"), "connector"));
     // Voice works with every model here. Keep the choice of anyone who made one.
     if (whisper) config = { localVoice: true, ...config };
@@ -4657,6 +4754,14 @@ else
       bar.on("blur", () => {
         previous = undefined;
       });
+    if (app.commandLine.hasSwitch("check-voice-output")) {
+      bar.webContents.on("audio-state-changed", (detail) =>
+        console.log("Adam audio", detail?.audible, Date.now()),
+      );
+      bar.webContents.on("console-message", (info) => {
+        if (info?.message?.startsWith("Blue TTS:")) console.log(info.message);
+      });
+    }
     bar.on("focus", barFocused);
     if (driver.takeKeys) bar.on("focus", () => driver.takeKeys(bar));
     if (linux && !waylandOnly)
@@ -4804,6 +4909,14 @@ else
       if (process.argv.includes("--settings") && !waylandOnly)
         return choose("settings");
       visibility.showOnReady(show, voice);
+      if (
+        app.commandLine.hasSwitch("check-voice-output") &&
+        app.commandLine.hasSwitch("test-spoken-reply") &&
+        speaks() &&
+        !voice &&
+        !busy
+      )
+        adam.speak("Привет! Я рядом. С чего начнём?");
     });
     bar.on("closed", () => {
       cleanup();

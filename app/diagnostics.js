@@ -1,6 +1,8 @@
 const { spoken } = require("./commands");
 function desktopCommand(input) {
   const line = spoken(input).trim();
+  if (line === "используй это окно") return "window";
+  if (line === "проверь компьютер") return "check";
   if (line === "use this window") return "window";
   if (line === "check my computer") return "check";
   if (/^(?:use this window|check my computer)\b/.test(line)) return "invalid";

@@ -1,3 +1,4 @@
+const { spokenStop } = require("./languages");
 const { navigation, spoken } = require("./commands");
 const { numberCommand } = require("./controls/numbers");
 
@@ -6,6 +7,7 @@ const { numberCommand } = require("./controls/numbers");
 // “Click” can go on with “the second tab”, and typed words or a pressed key
 // may be only the start. Those wait, and so does anything for the AI.
 function complete(text, shortcuts, language) {
+  if (language === "ru" && spokenStop(text)) return true;
   if (["show", "hide"].includes(numberCommand(text, false, language)))
     return true;
   const step = shortcuts.peek(text, language);

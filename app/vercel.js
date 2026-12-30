@@ -69,6 +69,25 @@ class CustomGateway extends WhisperGateway {
     super(key, options, request);
     const root = normalizeBaseUrl(options.baseUrl);
     this.endpoint = root + chatCompletionsPath(root);
+    // Keep other custom gateways on their existing request format.
+    this.basaltStream =
+      ["127.0.0.1", "localhost", "[::1]"].includes(new URL(root).hostname) &&
+      this.model === "basalt";
+    if (this.basaltStream) this.speech.onOverlap = this.overlap;
+  }
+  options() {
+    return this.basaltStream ? { stream: true } : {};
+  }
+  read(response, signal, onText, label) {
+    return super.read(
+      response,
+      signal,
+      (text) => {
+        if (this.basaltStream && !signal.aborted) this.previewReply?.(text);
+        onText(text);
+      },
+      label,
+    );
   }
 }
 

@@ -155,9 +155,51 @@ function cleanTranscript(input, language) {
 }
 const chineseCommands = (language = "auto") =>
   ["auto", "zh", "zh-Hans", "zh-Hant"].includes(language);
+const ruKeys = new Map(
+  Object.entries({
+    "новая вкладка": "new tab",
+    "открой новую вкладку": "new tab",
+    "следующая вкладка": "next tab",
+    "предыдущая вкладка": "previous tab",
+    "последняя вкладка": "last tab",
+    "верни закрытую вкладку": "reopen closed tab",
+    "адресная строка": "address bar",
+    "выдели адрес": "address bar",
+    "найти на странице": "find on page",
+    "поиск на странице": "find on page",
+    "увеличь масштаб": "zoom in",
+    "уменьши масштаб": "zoom out",
+    "сбрось масштаб": "reset zoom",
+    "выдели всё": "select all",
+    "выдели все": "select all",
+    "скопируй выделенное": "copy selection",
+    "переключи приложение": "switch apps",
+    назад: "go back",
+    вперёд: "go forward",
+    "прокрути в начало": "scroll to the top",
+    "прокрути в конец": "scroll to the bottom",
+  }),
+);
 const arrows = { 左: "left", 右: "right", 上: "up", 下: "down" };
 
 function local(input, language, platform = process.platform) {
+  if (language === "ru" || language === "auto") {
+    const phrase = spoken(input);
+    const key = ruKeys.get(phrase);
+    if (key) return shortcut(key, platform);
+    if (/^открой (?:хром|chrome|гугл хром)$/.test(phrase))
+      return { action: "open", text: "chrome" };
+    const typing = /^(?:напечатай|введи текст) ([\s\S]+)$/i.exec(
+      input.trimStart(),
+    );
+    if (typing?.[1].trim()) return { action: "type", text: typing[1] };
+    const rec = /^запиши экран (\d+)(?: секунд[уы]?)?$/.exec(phrase);
+    if (rec) return { action: "record", seconds: Number(rec[1]) };
+    if (/^(?:сделай (?:снимок экрана|скриншот)|скриншот)$/.test(phrase))
+      return { action: "copy_region", x: 0, y: 0, w: 1000, h: 1000 };
+    if (/^нажми (?:ctrl|alt|shift|control|command|win|cmd)[+ ]/i.test(phrase))
+      return local("press " + phrase.slice(6), "en", platform);
+  }
   const typed = /^type ([\s\S]+)$/i.exec(input.trimStart());
   if (typed && typed[1].trim()) return { action: "type", text: typed[1] };
   const label = /^label ([\s\S]+)$/i.exec(input.trim());

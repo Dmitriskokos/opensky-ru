@@ -138,7 +138,7 @@ const stopsListening = (text) =>
 // Opens Opensky's own settings, not the computer's. Whisper has no single way to
 // write the name, and “your settings” is what it always hears.
 const settingsCommand = (text) =>
-  /^(?:hey )?(?:open |show )?open[ -]?s[kp]e?ys? settings?$|^(?:open|show(?: me)?|change) your settings$|^(?:open ?sky|오픈 ?스카이) ?설정(?: ?열어(?: ?줘)?)?$|^(?:打开|打開|開啟)? ?open ?sky ?的? ?(?:设置|設定)$/u.test(
+  /^(?:открой|покажи) (?:свои|твои) настройки$|^(?:открой |покажи )?настройки (?:опен ?скай|open ?sky)$|^(?:hey )?(?:open |show )?open[ -]?s[kp]e?ys? settings?$|^(?:open|show(?: me)?|change) your settings$|^(?:open ?sky|오픈 ?스카이) ?설정(?: ?열어(?: ?줘)?)?$|^(?:打开|打開|開啟)? ?open ?sky ?的? ?(?:设置|設定)$/u.test(
     withoutTrailingPunctuation(
       text.normalize("NFKC").toLowerCase().replace(/[’',]/g, ""),
     ).trim(),
@@ -172,8 +172,14 @@ function quickCommand(text, language) {
     return { action: "scroll", dy: hit.command === "up" ? -600 : 600 };
   return { action: "open", text: hit.command };
 }
-let catalog;
-function languageCatalog() {
+let catalog, russianCatalog;
+function languageCatalog(locale) {
+  if (locale === "ru") {
+    const names = new Intl.DisplayNames("ru", { type: "language" });
+    return (russianCatalog ??= languageCatalog()
+      .map((row) => ({ ...row, label: names.of(row.id) || row.label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "ru")));
+  }
   catalog ??= [...supported]
     .map((id) => {
       const label = name(id);

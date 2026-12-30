@@ -6,7 +6,10 @@ const { cleanName } = require("./controls/map");
 // Reserve even incomplete commands locally. Neither a typo nor a missing
 // window should send a page address or the contents of a field to a model.
 function browserCommand(input) {
-  const raw = withoutCommandPrefix(input.trimStart());
+  const raw = withoutCommandPrefix(input.trimStart()).replace(
+    /^открой в браузере(?= |$)/i,
+    "open browser",
+  );
   const value = raw.trimEnd();
   if (!/^(?:(?:open|close)\s+)?browser\b/i.test(value)) return;
   // A whole command can end like a sentence or say please, in any language.

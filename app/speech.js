@@ -256,6 +256,7 @@ class Speech {
     }
     this.held = false;
     this.interject();
+    this.onOverlap?.(false);
   }
   // The new instruction takes over. start() forgets every clip, and the person
   // may still be speaking.
@@ -322,6 +323,7 @@ class Speech {
     this.overflow = false;
   }
   clear() {
+    if (this.held) this.onOverlap?.(false);
     this.discardTranscript();
     this.discardPartial();
     this.held = false;
@@ -371,6 +373,7 @@ class Speech {
         this.held =
           !!this.recognize && (this.working() || this.late.length > 0);
         if (!this.held) this.start();
+        else this.onOverlap?.(true);
         this.parts = prefix;
         this.active = true;
         this.blocks = onsetBlocks;

@@ -4,9 +4,12 @@ const { pointerMode } = require("./input-guard");
 // Settings apply one at a time, as soon as someone changes them. Each has its
 // own check, so a window can't store anything else.
 const flag = (value) => typeof value === "boolean";
+const { replyVoices } = require("./reply-voices");
 const options = {
   voice: flag,
   autoListen: flag,
+  spokenReplies: flag,
+  replyVoice: (value) => replyVoices.some((v) => v.value === value),
   wake: flag,
   localVoice: flag,
   slow: flag,

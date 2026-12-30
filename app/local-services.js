@@ -125,7 +125,16 @@ async function verifyOllama(model, request = fetch, signal) {
   )
     throw Error("Choose an installed Ollama model with vision support.");
 }
-async function ready(name, request = fetch, signal) {
+async function ready(
+  name,
+  request = fetch,
+  signal,
+  preferTiny = packaged?.russianVoice?.(),
+) {
+  if (name === "whisper" && preferTiny && (await packaged?.tiny?.available())) {
+    signal?.throwIfAborted();
+    return "tinyasr";
+  }
   if (name === "whisper" && packaged) {
     if (await ownWhisper(request, signal)) return;
     // Never look for another speech server when this installation is damaged.
@@ -489,12 +498,23 @@ async function transcribe(wav, request, signal, language, tr, clip) {
     );
   // Start the server before the time limit for this clip begins.
   let server = packaged;
-  let url = server && (await ready("whisper", request, signal));
+  const audio = Buffer.from(wav.split(",")[1], "base64");
+  if (
+    token === "ru" &&
+    ourSound(audio) &&
+    audio.length % 2 === 0 &&
+    (await server?.tiny?.available())
+  ) {
+    signal?.throwIfAborted();
+    const text = await server.tiny.recognize(audio.subarray(44), signal);
+    signal?.throwIfAborted();
+    if (typeof text === "string") return text;
+  }
+  let url = server && (await ready("whisper", request, signal, false));
   if (!url) {
     server = null;
     url = endpoint("whisper");
   }
-  const audio = Buffer.from(wav.split(",")[1], "base64");
   const limit = whisperTimeout * parts(audio);
   const frames = server && speechPositions(audio);
   if (frames && server.smallModel && onlyHiss(audio)) return "";

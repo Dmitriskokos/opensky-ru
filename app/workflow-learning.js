@@ -4,7 +4,10 @@ const { withoutTrailingPunctuation } = require("./languages");
 // Reserve malformed requests too. Only a typed request from the bar can
 // change what is being learned. Other entry points just recognize the prefix.
 function learningCommand(text) {
-  const line = withoutCommandPrefix(text.trim());
+  const line = withoutCommandPrefix(text.trim())
+    .replace(/^создай сценарий(?= |$)/i, "learn workflow")
+    .replace(/^проверь сценарий$/i, "review workflow")
+    .replace(/^отмени сценарий$/i, "cancel workflow");
   const match = /^(learn|review|cancel)\s+workflows?\b/i.exec(line);
   if (!match) return;
   const command = withoutTrailingPunctuation(line).replace(

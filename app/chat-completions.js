@@ -251,6 +251,7 @@ class ChatCompletions {
           if (message.reasoning_content) this.thinks = true;
           calls = callsIn(message, seen, label);
           if (calls.length) {
+            this.discardReply?.();
             if (dialogue) throw wrongCall();
             next = view.resolve(readArguments(calls[0]).steps);
           } else {
@@ -265,6 +266,7 @@ class ChatCompletions {
               );
           }
         } catch (error) {
+          this.discardReply?.();
           // One correction for each reply that can't be used, not two in a row.
           if (
             turn.signal.aborted ||
