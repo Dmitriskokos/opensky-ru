@@ -54,6 +54,25 @@ function numberCommand(input, active = false, language) {
     if (active && /^(?:点击|點擊)/.test(phrase)) return 0;
   }
   const text = spoken(input);
+  if (language === "ru" || language === "auto") {
+    if (/^покажи (?:номера|цифры)$/.test(text)) return "show";
+    if (/^(?:скрой|убери) (?:номера|цифры)$/.test(text)) return "hide";
+    const ru = /^нажми (?:номер )?(.+)$/.exec(text);
+    if (ru && (active || /^нажми (?:номер |[0-9])/.test(text)))
+      return selection(ru[1], [
+        "ноль",
+        "один",
+        "два",
+        "три",
+        "четыре",
+        "пять",
+        "шесть",
+        "семь",
+        "восемь",
+        "девять",
+        "десять",
+      ]);
+  }
   if (/^show (?:the )?numbers$/.test(text)) return "show";
   if (/^hide (?:the )?numbers$/.test(text)) return "hide";
   const match = /^click (?:number )?(.+)$/.exec(text);
